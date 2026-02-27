@@ -1,135 +1,103 @@
-# SupportLens Assessment
+# SupportLens
 
-SupportLens is a lightweight observability platform for a customer support chatbot.
+SupportLens is a chatbot observability platform with:
+- `frontend`: React + Vite + TypeScript dashboard (production build served by Nginx)
+- `backend`: FastAPI API with Postgres persistence and LLM integration
 
-It includes:
-- `frontend`: React + Vite + TypeScript single-page dashboard and chatbot UI
-- `backend`: FastAPI service with Postgres persistence and LLM-powered classification
-
-## Features Delivered
-
-- Live chatbot experience (`POST /chat`) powered by an LLM
-- Trace ingestion endpoint (`POST /traces`) that classifies each trace with a second LLM call
-- Trace list endpoint (`GET /traces`) with category filtering
-- Aggregate analytics endpoint (`GET /analytics`) with:
-  - total traces
-  - category breakdown (count + percentage)
-  - average response time
-- Pre-seeded dataset of 22 realistic traces spread across all 5 categories
-- Polished dashboard UI with:
-  - aggregate cards and percentage bars
-  - category filter
-  - color-coded category badges
-  - expandable trace rows for full details
-- Auto-refresh every 20 seconds
-
-## Tech Stack
-
-- Frontend: React 18, Vite, TypeScript
-- Backend: FastAPI, SQLAlchemy, Pydantic
-- Database: PostgreSQL 16
-- LLM: OpenAI Chat Completions API (`gpt-4o-mini` by default)
-- Local runtime: Docker Compose
-
-## One-Command Local Run
-
-Prerequisite: Docker + Docker Compose installed.
+## Quick Start
 
 ```bash
+cp .env.example .env
+# optionally set OPENAI_API_KEY in .env
 docker compose up --build
 ```
 
-Then open:
+Open:
 - Frontend: http://localhost:5173
 - Backend docs: http://localhost:8000/docs
+- Health: http://localhost:8000/health
 
 ## Environment Variables
 
-Create a root `.env` (optional, for real LLM calls):
+Root `.env` (used by docker compose):
 
 ```env
-OPENAI_API_KEY=your_key_here
+OPENAI_API_KEY=
 LLM_MODEL=gpt-4o-mini
+VITE_API_URL=http://localhost:8000
 ```
 
-Notes:
-- If `OPENAI_API_KEY` is missing, app still runs and seed data is available.
-- In no-key mode, chatbot and classification use fallback behavior so the app remains demoable locally.
-- For the assessment Loom, set `OPENAI_API_KEY` to demonstrate real live LLM calls.
+Behavior without API key:
+- App still starts.
+- Chat uses fallback response mode.
+- Classification falls back to `General Inquiry`.
+- Health endpoint reports `degraded` (not `unhealthy`).
 
 ## API Endpoints
 
-- `POST /chat`
-  - Request: `{ "user_message": "..." }`
-  - Behavior: generates bot response (LLM), classifies trace (LLM), saves and returns full trace.
+- `POST /chat`: generate chatbot response + classify + persist trace
+- `POST /traces`: classify provided trace + persist
+- `GET /traces?category=<Category>`: list traces, most recent first
+- `GET /analytics`: totals, category breakdown, average response time
+- `GET /health`: dependency-aware health report
 
-- `POST /traces`
-  - Request: `{ "user_message": "...", "bot_response": "...", "response_time_ms": 123 }`
-  - Behavior: classifies via LLM, saves, returns full trace.
+## Health Semantics
 
-- `GET /traces?category=<Category>`
-  - Optional category values:
-    - `Billing`
-    - `Refund`
-    - `Account Access`
-    - `Cancellation`
-    - `General Inquiry`
+`GET /health` probes runtime dependencies and returns:
+- app status: `healthy`, `degraded`, or `unhealthy`
+- process uptime in seconds
+- dependency details for database and LLM provider
 
-- `GET /analytics`
-  - Returns totals, category breakdown, and average response time.
+Rules:
+- Database unreachable => `unhealthy` + HTTP 503
+- LLM key missing or provider unreachable with DB up => `degraded` + HTTP 200
+- All dependencies operational => `healthy` + HTTP 200
 
-## Prompting Approach
+## Logging
 
-### Chatbot system prompt
-Instructs model to behave as a concise, professional SaaS billing support agent and avoid inventing policy details.
+Backend emits structured JSON logs to stdout:
+- per-request logs include method, path, status, duration, request ID
+- request ID is returned via `x-request-id`
+- classification anomalies and LLM failures are logged with context
+- successful `/health` polls are intentionally not logged to reduce noise
 
-### Classification prompt
-- Forces exactly one label from the allowed five categories.
-- Uses user message as primary intent.
-- Uses bot reply as supporting context.
-- Includes tie-break order for multi-intent messages:
-  `Cancellation > Refund > Account Access > Billing > General Inquiry`
+## CI Pipeline
+
+GitHub Actions workflow (`.github/workflows/ci.yml`) runs on push and PR:
+1. `quality`: backend compile checks + frontend production build
+2. `docker_build`: verifies Docker images build successfully
+3. `e2e`: starts stack with `docker compose` (no API key) and runs `scripts/e2e.py`
+
+The e2e script validates data flow, not just status codes:
+- seeded data exists
+- creating a trace increments analytics totals
+- category filter only returns matching traces
+- chat endpoint returns a persisted trace
+
+## Notes on Seed Data
+
+Seed traces are inserted only when the traces table is empty.
+This prevents duplication on repeated `docker compose up` runs.
 
 ## Project Structure
 
 ```text
 .
+├── .github/workflows/ci.yml
 ├── backend
 │   ├── app
+│   │   ├── logging_config.py
 │   │   ├── main.py
 │   │   ├── models.py
 │   │   ├── schemas.py
-│   │   ├── seed_data.py
 │   │   └── services
-│   │       ├── analytics.py
-│   │       └── llm.py
 │   ├── Dockerfile
 │   └── requirements.txt
 ├── frontend
 │   ├── src
-│   │   ├── components
-│   │   ├── lib
-│   │   ├── App.tsx
-│   │   └── styles.css
 │   ├── Dockerfile
-│   └── package.json
+│   └── nginx.conf
+├── scripts
+│   └── e2e.py
 └── docker-compose.yml
 ```
-
-## Sample PR Requirement
-
-A sample PR template is included in `SAMPLE_PR.md`.
-Suggested flow:
-1. Push this project to `main`
-2. Create feature branch (example: `feature/dashboard-search`)
-3. Implement one meaningful improvement
-4. Open PR using the template content
-
-## Loom Checklist (3-5 min)
-
-1. Run `docker compose up --build`
-2. Open dashboard
-3. Show seeded traces + analytics
-4. Send a new chatbot message
-5. Show new trace appears with category + response time
-6. Briefly explain architecture and classification prompt strategy

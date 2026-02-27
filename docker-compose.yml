@@ -1,6 +1,7 @@
 services:
   db:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: supportlens
       POSTGRES_PASSWORD: supportlens
@@ -18,6 +19,7 @@ services:
   backend:
     build:
       context: ./backend
+    restart: unless-stopped
     environment:
       DATABASE_URL: postgresql+psycopg2://supportlens:supportlens@db:5432/supportlens
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -28,16 +30,28 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import json,urllib.request;data=json.load(urllib.request.urlopen('http://localhost:8000/health'));import sys;sys.exit(0 if data.get('status') in ('healthy','degraded') else 1)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 8
 
   frontend:
     build:
       context: ./frontend
-    environment:
-      VITE_API_URL: http://localhost:8000
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+    restart: unless-stopped
     ports:
-      - "5173:5173"
+      - "5173:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost/healthz | grep -q 'ok'"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
 
 volumes:
   postgres_data:
