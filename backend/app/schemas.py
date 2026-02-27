@@ -36,3 +36,15 @@ class AnalyticsResponse(BaseModel):
     total_traces: int
     average_response_time_ms: float
     by_category: list[CategoryBreakdown]
+
+
+class HealthDependency(BaseModel):
+    status: str
+    detail: str
+    latency_ms: float | None = None
+
+
+class HealthResponse(BaseModel):
+    status: str
+    uptime_seconds: int
+    dependencies: dict[str, HealthDependency]

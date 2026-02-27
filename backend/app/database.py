@@ -1,4 +1,4 @@
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from app.config import get_settings
@@ -15,3 +15,12 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def probe_database() -> tuple[bool, str]:
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        return True, "reachable"
+    except Exception as exc:
+        return False, str(exc)[:240]
